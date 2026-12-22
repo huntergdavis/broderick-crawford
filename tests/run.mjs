@@ -137,10 +137,40 @@ through(g);
 assert.match(g.result, /split/);
 assert.equal(g.cash, 200);
 
+// An opening nickel on a four-seat table: two unpaired opponents match, the weak one folds.
+const opening = cards([6, 3, 2, 6, 14, 8, 7, 12], [0, 0, 0, 1, 3, 1, 2, 2]);
+g = deal(200, 3, opening);
+move(g, "next");
+move(g, "bet");
+assert.deepEqual(
+  g.players.map((p) => p.in),
+  [true, true, false, true],
+);
+assert.equal(g.pot, 35);
+assert.deepEqual(choices(g), ["next"]);
+// The very same saved deal must not acquire extra callers on reload.
+const old = deal(200, 3, opening, 3);
+move(old, "next");
+move(old, "bet");
+assert.ok(old.done);
+assert.equal(old.cash, 215);
+for (const [name, ranks, suits, opens, responds] of [
+  ["Ethel", [2, 8], [0, 1], "keep", "call"],
+  ["Ethel", [2, 3], [0, 1], "keep", "fold"],
+  ["Walt", [8, 13], [0, 0], "keep", "call"],
+  ["Walt", [10, 11], [0, 1], "keep", "call"],
+  ["Walt", [12, 12], [0, 1], "bet", "call"],
+  ["Dottie", [2, 12], [0, 1], "bet", "call"],
+  ["Dottie", [10, 4], [0, 1], "bet", "fold"],
+]) {
+  const hand = cards(ranks, suits);
+  assert.equal(robot(name, hand, false), opens);
+  assert.equal(robot(name, hand, true), responds);
+}
 // Walt opens with the highest exposed card, then must respond after previously checking.
 const stack = cards(
   [2, 14, 8, 9, 12, 13, 5, 7, 11, 6, 3, 2],
-  [0, 2, 3, 1, 1, 3, 0, 0, 1, 0, 1, 2],
+  [0, 2, 2, 1, 1, 3, 0, 0, 1, 0, 1, 2],
 );
 g = deal(200, 2, stack);
 move(g, "next");

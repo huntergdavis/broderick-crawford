@@ -10,6 +10,6 @@
 
 **House ranking:** Five alike > four alike > full house > flush > three alike > two pairs > pair > high card. Compare groups first, then high cards; aces high, suits equal, no runs. [Full rules](RULES.md).
 
-Ethel keeps and matches with a pair or an ace. Walt bets or matches with three alike or better; Dottie does so with a pair or better. All three can bluff with a hidden B.C. They never see your private card before the reveal.
+On the first bet, Ethel usually pays a nickel to see another card. Walt likes pairs, two high cards, or two of one suit. Dottie will even open with a lone queen or better. They tighten up as more cards arrive, and they can still bluff or fold. None sees your private card before the reveal.
 
 Open `index.html` or serve this folder with `python3 -m http.server`. No build, network services or dependencies. Chips and unfinished deals are saved in this browser. Test with `node tests/run.mjs`.

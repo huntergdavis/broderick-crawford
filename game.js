@@ -90,9 +90,30 @@ function evaluate(cards) {
   }
   return best;
 }
-function robot(name, cards, facingBet) {
-  const level = evaluate(cards).score[0];
+const CURRENT_RULES = 4;
+function robot(name, cards, facingBet, rules = CURRENT_RULES) {
   if (hasBC(cards)) return facingBet ? "fold" : "bet"; // Bluff; never call with a losing B.C.
+  const level = evaluate(cards).score[0];
+  // With three cards still to come, play promising starts, not just made hands.
+  // Saved version-3 deals replay the old decisions until the hand is over.
+  if (rules >= 4 && cards.length === 2) {
+    const [a, b] = cards.map(rank);
+    const high = Math.max(a, b),
+      suited = suit(cards[0]) === suit(cards[1]);
+    const pair = level >= 1; // Includes a pair made using a wild 5.
+    let open, match;
+    if (name === "Ethel") {
+      open = false;
+      match = pair || suited || high >= 7;
+    } else if (name === "Walt") {
+      open = pair && high >= 11;
+      match = pair || suited || Math.min(a, b) >= 10;
+    } else {
+      open = pair || high >= 12;
+      match = open || suited || high >= 9;
+    }
+    return facingBet ? (match ? "call" : "fold") : open ? "bet" : "keep";
+  }
   if (name === "Ethel")
     return !facingBet
       ? "keep"
@@ -116,8 +137,9 @@ function shuffle() {
   }
   return deck;
 }
-function deal(cash, count, deck) {
+function deal(cash, count, deck, rules = CURRENT_RULES) {
   const g = {
+    rules,
     cash: cash - NICKEL,
     pot: (count + 1) * NICKEL,
     deck,
@@ -227,7 +249,7 @@ function advance(g) {
   while (g.players.filter((p) => p.in).length > 1 && g.queue.length) {
     const i = g.queue[0];
     if (i === 0) return;
-    act(g, robot(NAMES[i], g.players[i].cards, g.bet));
+    act(g, robot(NAMES[i], g.players[i].cards, g.bet, g.rules));
   }
   if (g.street === 5 || g.players.filter((p) => p.in).length <= 1) settle(g);
 }
@@ -348,14 +370,14 @@ function startApp() {
       const r = saved.record;
       if (
         cash >= 5 &&
-        r?.rules === 3 &&
+        (r?.rules === 3 || r?.rules === CURRENT_RULES) &&
         Array.isArray(r.deck) &&
         r.deck.length === 52 &&
         new Set(r.deck).size === 52 &&
         r.deck.every((c) => Number.isInteger(c) && c >= 0 && c < 52) &&
         Array.isArray(r.moves)
       ) {
-        g = deal(cash, count, r.deck);
+        g = deal(cash, count, r.deck, r.rules);
         for (const m of r.moves) play(g, m);
         record = r;
         page = "table";
@@ -474,7 +496,7 @@ function startApp() {
       page = "home";
       save();
     } else if (action === "deal" && cash >= 5) {
-      record = { rules: 3, deck: shuffle(), moves: [] };
+      record = { rules: CURRENT_RULES, deck: shuffle(), moves: [] };
       g = deal(cash, count, record.deck);
       page = "table";
       checkpoint();
