@@ -21,8 +21,11 @@ const label = (r) => ({ 11: "J", 12: "Q", 13: "K", 14: "A" })[r] || String(r);
 const word = (r) =>
   ({ 11: "jack", 12: "queen", 13: "king", 14: "ace" })[r] || String(r);
 const make = (r, s) => s * 13 + r - 2;
-const out = (cards) =>
+const hasBC = (cards) =>
   cards.some((c) => rank(c) === 10) && cards.some((c) => rank(c) === 4);
+const showingBC = (cards) => hasBC(cards.slice(1));
+const wildFee = (cards) =>
+  NICKEL * cards.slice(1).filter((c) => rank(c) === 5).length;
 const money = (n) => "$" + (n / 100).toFixed(2);
 function compare(a, b) {
   for (let i = 0; i < Math.max(a.length, b.length); i++)
@@ -53,17 +56,15 @@ function score(cards) {
                   : 0;
   return [category, ...groups.map((g) => g[0])];
 }
-// Try each affordable subset of fives. For rank groups, adding them all to
+// Fees depend on the deal, not substitutions. Try each subset of fives. For rank groups, adding them all to
 // one rank maximizes the largest group. Flushes instead want high distinct cards.
-function evaluate(cards, budget = Infinity) {
-  let best = { score: score(cards), cards: cards.slice(), cost: 0 };
+function evaluate(cards) {
+  let best = { score: score(cards), cards: cards.slice() };
   const wild = cards
     .map((c, i) => (rank(c) === 5 ? i : -1))
     .filter((i) => i >= 0);
   for (let mask = 1; mask < 2 ** wild.length; mask++) {
-    const ix = wild.filter((_, i) => mask & (1 << i)),
-      cost = ix.length * NICKEL;
-    if (cost > budget) continue;
+    const ix = wild.filter((_, i) => mask & (1 << i));
     const fixed = cards.filter((_, i) => !ix.includes(i));
     function tryCards(replacements) {
       const next = cards.slice();
@@ -72,8 +73,7 @@ function evaluate(cards, budget = Infinity) {
       });
       const value = score(next),
         diff = compare(value, best.score);
-      if (diff > 0 || (diff === 0 && cost < best.cost))
-        best = { score: value, cards: next, cost };
+      if (diff > 0) best = { score: value, cards: next };
     }
     for (let r = 2; r <= 14; r++) {
       const free = SUITS.map((_, s) => make(r, s)).filter(
@@ -93,7 +93,13 @@ function evaluate(cards, budget = Infinity) {
 }
 function robot(name, cards, facingBet) {
   const level = evaluate(cards).score[0];
-  if (name === "Ethel") return facingBet ? "call" : "keep";
+  if (hasBC(cards)) return facingBet ? "fold" : "bet"; // Bluff; never call with a losing B.C.
+  if (name === "Ethel")
+    return !facingBet
+      ? "keep"
+      : level >= 1 || cards.some((c) => rank(c) === 14)
+        ? "call"
+        : "fold";
   const threshold = name === "Walt" ? 3 : 1;
   return facingBet
     ? level >= threshold
@@ -113,7 +119,7 @@ function shuffle() {
 }
 function deal(cash, count, deck) {
   const g = {
-    cash,
+    cash: cash - NICKEL,
     pot: 0,
     bet: false,
     done: false,
@@ -127,18 +133,32 @@ function deal(cash, count, deck) {
       { length: 5 },
       (_, j) => deck[j * (count + 1) + i],
     );
-    const p = { name: NAMES[i], cards, in: !out(cards), paid: 5, value: null };
+    const due = wildFee(cards),
+      fee = i === 0 ? Math.min(due, g.cash) : due;
+    const p = {
+      name: NAMES[i],
+      cards,
+      in: !showingBC(cards) && fee === due,
+      paid: NICKEL + fee,
+      revealed: false,
+      value: null,
+      reason: "",
+    };
+    if (i === 0) g.cash -= fee;
     g.players.push(p);
-    g.pot += NICKEL;
-    if (p.in) g.queue.push(i);
-    else
+    g.pot += p.paid;
+    if (due)
       g.log.push(
-        i
-          ? `${p.name} is out with a 10 and a 4.`
-          : "You are out with a 10 and a 4.",
+        `${p.name} ${i ? "pays" : "pay"} ${money(fee)} for ${due === NICKEL ? "one face-up 5" : due / NICKEL + " face-up 5s"}.`,
       );
+    if (p.in) g.queue.push(i);
+    else {
+      p.reason = showingBC(cards)
+        ? "A 10 and a 4 are both showing."
+        : "Not enough chips for the face-up 5s.";
+      g.log.push(`${p.name} ${i ? "folds" : "fold"}. ${p.reason}`);
+    }
   }
-  g.cash -= NICKEL;
   g.log.unshift("Everyone puts a nickel in the pot.");
   advance(g);
   return g;
@@ -198,7 +218,20 @@ function play(g, move) {
 }
 function settle(g) {
   g.done = true;
-  const live = g.players.filter((p) => p.in);
+  const contenders = g.players.filter((p) => p.in);
+  if (contenders.length > 1) {
+    for (const p of contenders) {
+      p.revealed = true;
+      if (hasBC(p.cards)) {
+        p.in = false;
+        p.reason = "The hole card reveals a Broderick Crawford: a 10 and a 4.";
+        g.log.push(
+          `${p.name} ${p === g.players[0] ? "show" : "shows"} a 10 and a 4 and ${p === g.players[0] ? "lose" : "loses"}.`,
+        );
+      } else p.value = evaluate(p.cards);
+    }
+  }
+  const live = contenders.filter((p) => p.in);
   if (!live.length) {
     g.cash += g.players[0].paid;
     g.result = "Everyone is out. Each nickel goes back to its owner.";
@@ -206,16 +239,6 @@ function settle(g) {
   }
   let winners = live;
   if (live.length > 1) {
-    for (const p of live) {
-      p.value = evaluate(p.cards, p === g.players[0] ? g.cash : Infinity);
-      const fee = p.value.cost;
-      g.pot += fee;
-      if (p === g.players[0]) g.cash -= fee;
-      if (fee)
-        g.log.push(
-          `${p.name} ${p === g.players[0] ? "pay" : "pays"} ${money(fee)} to use ${fee === 5 ? "one wild 5" : fee / 5 + " wild 5s"}.`,
-        );
-    }
     const top = live.reduce((a, b) =>
       compare(a.value.score, b.value.score) >= 0 ? a : b,
     );
@@ -232,7 +255,9 @@ function settle(g) {
 }
 if (typeof module !== "undefined")
   module.exports = {
-    out,
+    showingBC,
+    wildFee,
+    handHTML,
     evaluate,
     compare,
     robot,
@@ -243,6 +268,39 @@ if (typeof module !== "undefined")
     score,
   };
 if (typeof document !== "undefined") startApp();
+
+// Never put an opponent’s private card, hand rank or substitutions in the DOM.
+function handHTML(p, own, done) {
+  const visible = own || p.revealed;
+  const cardName = (c) => `${word(rank(c))} of ${SUITS[suit(c)]}`;
+  const faces = p.cards
+    .map((c, i) => {
+      if (i === 0 && !visible)
+        return '<span role="listitem" class="card back" aria-label="Face-down card"></span>';
+      const desc = `${i === 0 ? "Hole card: " : ""}${cardName(c)}${rank(c) === 5 ? ", wild" : ""}`;
+      return `<span role="listitem" aria-label="${desc}" class="card ${i === 0 ? "hole" : ""} ${rank(c) === 5 ? "wild" : [1, 2].includes(suit(c)) ? "red" : ""}"><span aria-hidden="true">${label(rank(c))}</span><span aria-hidden="true" class="suited">${PIPS[suit(c)]}</span></span>`;
+    })
+    .join("");
+  const val =
+    visible &&
+    (p.value ||
+      (own && !done && p.in && !hasBC(p.cards) ? evaluate(p.cards) : null));
+  const wilds = !val
+    ? ""
+    : p.cards
+        .map((c, i) =>
+          rank(c) !== 5
+            ? ""
+            : `<p>The ${cardName(c)} ${c === val.cards[i] ? "stays a 5" : (done ? "became the " : "can be the ") + cardName(val.cards[i])}.</p>`,
+        )
+        .join("");
+  const note = p.revealed
+    ? "First card turned up."
+    : own
+      ? "First card: only you can see it."
+      : "";
+  return `<div class="cards" role="list" aria-label="Five cards">${faces}</div>${note ? `<p>${note}</p>` : ""}${val ? `<p><strong>${HANDS[val.score[0]]}</strong></p>` : ""}${wilds}`;
+}
 
 function startApp() {
   const root = document.querySelector("#game"),
@@ -267,7 +325,7 @@ function startApp() {
       const r = saved.record;
       if (
         cash >= 5 &&
-        r &&
+        r?.rules === 2 &&
         Array.isArray(r.deck) &&
         r.deck.length === 52 &&
         new Set(r.deck).size === 52 &&
@@ -302,43 +360,37 @@ function startApp() {
   const button = (id, text, cls = "") =>
     `<button type="button" data-act="${id}" class="${cls}">${text}</button>`;
   const title = (t) => `<h2 id="title" tabindex="-1">${t}</h2>`;
-  const cardName = (c) => `${word(rank(c))} of ${SUITS[suit(c)]}`;
-  function cardRow(cards) {
-    return `<div class="cards" role="list" aria-label="Five cards">${cards.map((c) => `<span role="listitem" class="card ${rank(c) === 5 ? "wild" : [1, 2].includes(suit(c)) ? "red" : ""}" aria-label="${cardName(c)}${rank(c) === 5 ? ", wild" : ""}"><span aria-hidden="true">${label(rank(c))}</span><span aria-hidden="true" class="suited">${PIPS[suit(c)]}</span></span>`).join("")}</div>`;
-  }
-  function hand(p) {
-    const val =
-      p.value ||
-      (p.in && !g.done
-        ? evaluate(p.cards, p === g.players[0] ? g.cash : Infinity)
-        : null);
-    const wilds = p.cards.flatMap((c, i) =>
-      rank(c) !== 5
-        ? []
-        : [
-            !val || val.cards[i] === c
-              ? `The ${cardName(c)} stays a 5.`
-              : `The ${cardName(c)} ${g.done ? "became" : "can be"} the ${cardName(val.cards[i])}.`,
-          ],
-    );
-    return (
-      cardRow(p.cards) +
-      (val ? `<p><strong>${HANDS[val.score[0]]}</strong></p>` : "") +
-      wilds.map((t) => `<p>${t}</p>`).join("")
-    );
-  }
+  const hand = (p) => handHTML(p, p === g.players[0], g.done);
   const actions = {
     keep: "Keep",
     call: "Match the nickel",
     bet: "Bet a nickel",
     fold: "Fold",
   };
+  const chips =
+    '<span class="chips" aria-hidden="true"><i></i><i></i><i></i></span>';
+  const emblem = (name) =>
+    `<span aria-hidden="true" class="emblem seat-${name}">${{ Ethel: "♥", Walt: "♠", Dottie: "♦" }[name]}</span>`;
+  const rivals = (players) =>
+    `<div class="opponents" aria-label="Opponent seats">${players
+      .slice(1)
+      .map(
+        (p) =>
+          `<div class="rival"><h3>${emblem(p.name)} ${p.name} <span class="badge">${p.in ? "In" : "Out"}</span></h3>${hand(p)}</div>`,
+      )
+      .join("")}</div>`;
   function draw(focus = true) {
     document.body.classList.toggle("playing", page === "table");
     if (page === "home")
-      root.innerHTML = `<section class="home"><div class="felt" aria-hidden="true"><div class="fan"><i></i><i></i><i></i><i></i><i>A<br>♥</i></div></div><div class="home-body">${title("Pull up a chair")}<p class="wallet">${coin} Your chips: <b class="money">${money(cash)}</b></p><fieldset><legend>How many opponents?</legend><div class="seats">${[1, 2, 3].map((i) => `<label><input type="radio" name="count" value="${i}" ${i === count ? "checked" : ""}><span>${i}</span></label>`).join("")}</div></fieldset>${cash >= 5 ? button("deal", "Deal", "primary") : "<p>You need a nickel to play.</p>" + button("reset", "Reset chips", "primary")}${button("help", "How to Play", "plain")}</div></section>${cash >= 5 ? button("reset", "Reset chips", "plain") : ""}`;
+      root.innerHTML = `<section class="home"><div class="scene rail" aria-hidden="true"><div class="seat-preview">${NAMES.slice(
+        1,
+      )
+        .map((name) => `<span>${emblem(name)}${name}</span>`)
+        .join(
+          "",
+        )}</div><div class="table-stamp">B<span>♦</span>C</div><div class="fan"><i></i><i></i><i>A<br>♥</i></div>${chips}</div><div class="home-body">${title("Pull up a chair")}<p class="wallet">${coin} Your chips: <b class="money">${money(cash)}</b></p><fieldset><legend>How many opponents?</legend><div class="seats">${[1, 2, 3].map((i) => `<label><input type="radio" name="count" value="${i}" ${i === count ? "checked" : ""}><span>${i}</span></label>`).join("")}</div></fieldset>${cash >= 5 ? button("deal", "Deal", "primary") : "<p>You need a nickel to play.</p>" + button("reset", "Reset chips", "primary")}<div class="secondary">${button("help", "How to Play", "plain")}${cash >= 5 ? button("reset", "Reset chips", "plain") : ""}</div></div></section>`;
     if (page === "help")
-      root.innerHTML = `<section>${title("How to Play")}<ol><li>Everyone puts in a nickel and gets five cards, face up.</li><li>A 10 and a 4 together? You are out for this hand.</li><li>Keep to stay in for free, or bet a nickel. If someone bets, match it or fold.</li><li>A 5 can become another card. At the end, each changed 5 costs a nickel from your chips.</li><li>The best hand still in wins the pot. Tied hands share it.</li></ol><h3>Strongest first</h3><p>Five alike, four alike, full house (three and a pair), flush (one suit), three alike, two pairs, one pair, then high card. Aces are high.</p>${button("home", "Back to start", "primary")}</section>`;
+      root.innerHTML = `<section>${title("How to Play")}<ol><li>Put in a nickel. Your first card is just for you. The next four are face up.</li><li>A 10 and a 4 both showing? That’s a Broderick Crawford. You must fold. If one is underneath, you can bluff.</li><li>Keep to stay in for free, or bet a nickel. If someone bets, match it or fold.</li><li>All 5s are wild. Pay a nickel for each face-up 5 when dealt. A 5 underneath is free.</li><li>If everyone else folds, you win without showing. Otherwise turn over the hidden cards: a 10 and a 4 loses. Best remaining hand wins; ties share.</li></ol><h3>Strongest first</h3><p>Five alike, four alike, full house (three and a pair), flush (one suit), three alike, two pairs, one pair, then high card. Aces are high.</p>${button("home", "Back to start", "primary")}</section>`;
     if (page === "table") {
       const me = g.players[0],
         moves = choices(g);
@@ -349,7 +401,7 @@ function startApp() {
             ? "You don’t have a nickel to match. Fold to finish the hand."
             : "Someone bet. Match the nickel to stay in, or fold."
           : "Keep to stay in for free, bet a nickel, or fold.";
-      root.innerHTML = `<section><div class="totals"><span>${coin} ${g.done ? "Final pot" : "Pot"} <b>${money(g.pot)}</b></span><span>Your chips <b>${money(g.cash)}</b></span></div>${title(out(me.cards) ? "You are out" : g.done ? "Hand finished" : "Your turn")}${out(me.cards) ? "<p>A 10 and a 4 together put you out of this hand.</p>" : ""}<h3>Your cards</h3>${hand(me)}<p>${prompt}</p>${
+      root.innerHTML = `<section class="live-table rail"><div class="pot">${chips}<span>${g.done ? "Final pot" : "Pot"} <b>${money(g.pot)}</b></span></div><div class="my-seat"><div class="nameplate"><h3>Your cards</h3><span>${coin} Your chips <b>${money(g.cash)}</b></span></div>${hand(me)}</div><div class="controls">${title(me.reason ? "You are out" : g.done ? "Hand finished" : "Your turn")}${me.reason ? `<p>${me.reason}</p>` : !g.done && hasBC(me.cards) ? "<p>Only you know you have a 10 and a 4. You can bluff, but you lose if you have to show.</p>" : ""}<p>${prompt}</p>${
         g.done
           ? (g.cash >= 5
               ? button("deal", "Next hand", "primary")
@@ -362,15 +414,7 @@ function startApp() {
               .map((m) => button(m, actions[m]))
               .join("") +
             "</div>"
-      }</section><section><h2>Across the table</h2>${g.players
-        .slice(1)
-        .map(
-          (p) =>
-            `<div class="rival"><h3>${p.name} <span class="badge ${p.in ? "" : "out"}">${p.in ? "In" : "Out"}</span></h3>${hand(p)}</div>`,
-        )
-        .join(
-          "",
-        )}</section><section><h2>Table talk</h2><ul>${g.log.map((t) => `<li>${t}</li>`).join("")}</ul></section>`;
+      }</div>${rivals(g.players)}</section><section class="table-talk"><h2>Table talk</h2><ul>${g.log.map((t) => `<li>${t}</li>`).join("")}</ul></section>`;
     }
     if (!storageOK)
       root.insertAdjacentHTML(
@@ -399,7 +443,7 @@ function startApp() {
       page = "home";
       save();
     } else if (action === "deal" && cash >= 5) {
-      record = { deck: shuffle(), moves: [] };
+      record = { rules: 2, deck: shuffle(), moves: [] };
       g = deal(cash, count, record.deck);
       page = "table";
       checkpoint();

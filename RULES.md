@@ -1,28 +1,8 @@
-# Broderick Crawford — rules
+# Broderick Crawford — Mom’s rules
 
-A five-card stud variant invented by Broderick Crawford's family (game by Mom).
-
-## Deal
-- Each player is dealt 5 cards, all face up, one at a time, after the ante.
-- The table has 1 to 4 computer opponents (deterministic, no randomness in their decisions).
-
-## Out
-- If a hand holds a **10 and a 4**, that player is **out** for the hand.
-
-## Wild cards
-- **5s are wild.** Any 5 can stand for any card the player needs.
-- **Each wild 5 costs a nickel (5¢).** *Rule to confirm with Mom:* whether the nickel is paid once per 5 held, or per 5 used.
-
-## Betting
-- Ante is 5¢.
-- Each round a player may Check, Bet a nickel, Call, or Fold.
-- The best hand wins the pot. Ties split the pot.
-
-## Ranks (high to low)
-A, K, Q, J, 10, 9, 8, 7, 6, 5 (wild), 4, 3, 2
-
-## Hand value (simple)
-- Count pairs, three of a kind, and flushes in the 5-card hand.
-- Five 5s and wilds may make any rank the player chooses.
-
-> Open questions for Mom: exact nickel rule, and exact order of hands.
+- Everyone antes 5¢. Deal one card per seat on each pass: the first card (the hole card) is private to its owner; the next four are face up.
+- Every 5 is wild. Pay **5¢ into the pot for each face-up 5 when dealt**, even if you fold or leave it as a 5. A 5 in the hole is free, including when revealed. If you cannot cover the exposed fives, put in your remaining chips and fold.
+- An actual 10 and 4 is a **Broderick Crawford**. If both ranks are showing, fold immediately. If half is underneath, you may keep, bet or fold. Win without revealing it if everyone else folds; if another player stays to see it, your hand loses. Wild substitutions never create a B.C.
+- One betting round: keep without betting, bet a nickel, match a bet, or fold. No raises. Only hands still in when there is a showdown reveal their hole cards. A sole survivor takes the pot without showing.
+- At showdown, discard any B.C. before comparing hands. Five alike beats four alike, full house, flush, three alike, two pairs, pair, then high card. Compare matching groups first, then kickers, ace high. No straights or suit tiebreaks.
+- Ties split the pot to the cent, with spare cents in seat order. If nobody qualifies, return each seat’s contributions.

@@ -1,15 +1,15 @@
 # Broderick Crawford
 
-[Pull up a chair](https://huntergdavis.github.io/broderick-crawford/) at Mom’s five-card table. Play chips only.
+[Take a seat at Mom’s card table](https://huntergdavis.github.io/broderick-crawford/). Play chips only, with one to three computer opponents.
 
-1. Pick one to three opponents and tap **Deal**. Everyone puts in 5¢ and gets five cards face up, one at a time.
-2. An actual 10 and 4 together put you out, before wilds count.
-3. **Keep** for free or bet 5¢. Match an open bet or fold; there is one betting round and no raises.
-4. At a showdown the game picks your best affordable hand. Each 5 **changed** costs 5¢ into the pot; unchanged 5s and uncontested wins cost nothing extra.
-5. The best hand wins. Ties split to the cent (odd cents in seat order); if everyone is out, antes come back.
+1. Ante a nickel. Your first card is private; the next four are face up.
+2. Every 5 is wild. Pay a nickel for each face-up 5 when dealt; a 5 underneath is free.
+3. A 10 and a 4 showing is a Broderick Crawford: fold. If half is underneath, you can bluff.
+4. Keep for free or bet a nickel. Match a bet or fold. If everyone else folds, you win without showing.
+5. If two or more stay, turn up their hole cards. A 10 and a 4 loses; the best remaining hand wins. Ties share.
 
-**House ranking:** Five alike > four alike > full house > flush > three alike > two pairs > pair > high card. Compare matching groups first, then remaining cards high to low, ace high. Suits do not break ties; runs do not count. A wild can make a fifth matching rank. Equally strong hands use the fewest nickels. See [Mom’s original rules](RULES.md).
+**House ranking:** Five alike > four alike > full house > flush > three alike > two pairs > pair > high card. Compare groups first, then high cards; aces high, suits equal, no runs. [Full rules](RULES.md).
 
-Ethel always keeps or matches. Walt bets or matches with three alike or better; Dottie does so with a pair or better. Otherwise they keep for free or fold to a bet. Computer seats always have nickels. Your $2.00 in play chips and unfinished deal are saved in this browser; **Reset chips** starts your balance over.
+Ethel keeps and matches with a pair or an ace. Walt bets or matches with three alike or better; Dottie does so with a pair or better. All three can bluff with a hidden B.C. They never see your private card before the reveal.
 
-Open `index.html` directly or serve the folder with `python3 -m http.server`. No build, downloads or dependencies. Test: `node tests/run.mjs`.
+Open `index.html` or serve this folder with `python3 -m http.server`. No build, network services or dependencies. Chips and unfinished deals are saved in this browser. Test with `node tests/run.mjs`.
