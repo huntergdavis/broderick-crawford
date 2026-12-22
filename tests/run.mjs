@@ -1,88 +1,162 @@
 import assert from "node:assert/strict";
 import game from "../game.js";
-const {
-  showingBC,
-  wildFee,
-  handHTML,
-  make,
-  evaluate,
-  deal,
-  play,
-  choices,
-  robot,
-} = game;
+const { showingBC, handHTML, make, evaluate, deal, play, choices, robot } =
+  game;
 const cards = (ranks, suits = [0, 1, 2, 3, 0]) =>
   ranks.map((r, i) => make(r, suits[i]));
 const deck = (...hands) => hands[0].flatMap((_, i) => hands.map((h) => h[i]));
+const start = (a, b, cash = 200) => deal(cash, 1, deck(a, b));
+const move = (g, m) =>
+  assert.equal(play(g, m), true, `expected ${m}, got ${choices(g)}`);
+const through = (g) => {
+  while (!g.done) {
+    const c = choices(g);
+    move(g, c.includes("next") ? "next" : c.includes("keep") ? "keep" : "call");
+  }
+};
 const weak = cards([2, 3, 6, 8, 12]),
   pair = cards([7, 7, 2, 9, 13]),
   hidden = cards([10, 4, 8, 9, 11]),
   showing = cards([2, 10, 4, 11, 12]);
+const hole5 = cards([5, 14, 14, 14, 14], [1, 0, 1, 2, 3]);
 assert.ok(showingBC(showing));
 assert.ok(!showingBC(hidden));
 assert.ok(!showingBC(cards([4, 10, 3, 9, 7])));
 assert.ok(showingBC(cards([10, 4, 10, 3, 8])));
-const hole5 = cards([5, 14, 14, 14, 14], [1, 0, 1, 2, 3]);
-assert.equal(wildFee(hole5), 0);
 assert.deepEqual(evaluate(hole5).score, [7, 14]);
-const lots5 = cards([5, 5, 5, 8, 9], [0, 1, 2, 0, 1]);
-assert.equal(wildFee(lots5), 10);
 assert.deepEqual(
   evaluate(cards([2, 5, 9, 13, 12], [0, 3, 0, 0, 0])).score,
   [4, 14, 13, 12, 9, 2],
 );
-// All five passes, exposed fees before action, even if folded or knocked out.
-let g = deal(200, 1, deck(lots5, weak));
-assert.deepEqual(g.players[0].cards, lots5);
+assert.deepEqual(evaluate(cards([2, 14, 13], [0, 0, 0])).score, [0, 14, 13, 2]); // Not a flush until five cards.
+
+// One hole card, no early bets; then four distinct opportunities to bet, including the fifth card.
+let g = start(
+  cards([14, 13, 12, 8, 2]),
+  cards([13, 12, 11, 8, 2], [1, 2, 3, 0, 1]),
+);
+assert.equal(g.pot, 10);
+assert.equal(g.cursor, 2);
+assert.equal(g.players[0].cards.length, 1);
+assert.deepEqual(choices(g), ["next"]);
+assert.equal(play(g, "bet"), false);
+for (let n = 2; n <= 5; n++) {
+  move(g, "next");
+  assert.equal(g.street, n);
+  assert.equal(g.cursor, 2 * n);
+  assert.ok(g.players.every((p) => p.cards.length === n && !p.revealed));
+  assert.ok(choices(g).includes("bet"));
+  assert.equal(play(g, "next"), false);
+  move(g, "keep");
+  if (n < 5) {
+    assert.ok(!g.done);
+    assert.deepEqual(choices(g), ["next"]);
+    assert.equal(play(g, "keep"), false);
+  }
+}
+assert.match(g.result, /You win/);
+assert.equal(g.cash, 205);
+assert.ok(g.players.every((p) => p.revealed)); // Ace beats king.
+
+// Bet on every street; settled bets never carry over into the next round.
+g = start(weak, cards([14, 13, 9, 7, 2]));
+for (let n = 2; n <= 5; n++) {
+  move(g, "next");
+  assert.equal(g.bet, false);
+  move(g, "bet");
+  assert.equal(g.pot, 10 * n);
+}
+assert.equal(g.cash, 175);
+
+// Fees arrive with the showing five, never for a hole card or a future pass.
+g = start(cards([5, 9, 5, 5, 8], [0, 1, 1, 2, 3]), weak);
+assert.equal(g.cash, 195);
+move(g, "next");
+assert.equal(g.cash, 195);
+move(g, "keep");
+move(g, "next");
+assert.equal(g.cash, 190);
+move(g, "keep");
+move(g, "next");
 assert.equal(g.cash, 185);
+move(g, "fold");
 assert.equal(g.pot, 20);
-play(g, "fold");
-assert.equal(g.cash, 185);
-assert.equal(g.pot, 20);
-g = deal(5, 1, deck(hole5, weak));
-assert.equal(g.cash, 0);
-play(g, "keep");
+assert.equal(g.cursor, 8);
+g = start(hole5, weak, 5);
+through(g);
 assert.equal(g.pot, 10);
 assert.equal(g.cash, 10);
-g = deal(8, 1, deck(lots5, weak));
+g = start(cards([3, 5, 7, 8, 9]), weak, 8);
+move(g, "next");
 assert.ok(g.done);
 assert.equal(g.cash, 0);
 assert.equal(g.pot, 13);
-g = deal(200, 1, deck(cards([5, 10, 4, 5, 11]), weak));
+
+// The exposed 10 and 4 matter only when the second half actually appears.
+g = start(showing, weak);
+move(g, "next");
+assert.ok(g.players[0].in);
+move(g, "keep");
+move(g, "next");
 assert.ok(g.done);
 assert.ok(!g.players[0].in);
-assert.equal(g.cash, 190);
-// A hidden B.C. can take an uncontested pot, but never beats a live hand at reveal.
-g = deal(200, 1, deck(hidden, weak));
-assert.ok(choices(g).includes("bet"));
-play(g, "bet");
+assert.equal(g.street, 3);
+g = start(showing, cards([7, 4, 10, 8, 5]));
+move(g, "next");
+move(g, "keep");
+move(g, "next");
+assert.ok(g.done);
+assert.equal(g.cash, 200);
+// Winning a bluff stops the deal with no reveal. A called bluff is tested only at showdown.
+g = start(hidden, weak);
+move(g, "next");
+move(g, "bet");
 assert.equal(g.cash, 205);
+assert.equal(g.cursor, 4);
 assert.ok(g.players.every((p) => !p.revealed));
-g = deal(200, 1, deck(hidden, pair));
-play(g, "bet");
+g = start(hidden, pair);
+move(g, "next");
+move(g, "bet");
+assert.ok(!g.done);
+through(g);
 assert.ok(g.players[0].revealed);
 assert.ok(!g.players[0].in);
 assert.equal(g.cash, 190);
 assert.match(g.result, /Ethel wins/);
-g = deal(200, 1, deck(weak, hidden));
-play(g, "keep");
+g = start(weak, hidden);
+move(g, "next");
 assert.deepEqual(choices(g), ["call", "fold"]);
-play(g, "fold");
+move(g, "fold");
 assert.match(g.result, /Ethel wins/);
 assert.ok(!g.players[1].revealed);
-g = deal(200, 1, deck(weak, hidden));
-play(g, "keep");
-play(g, "call");
+g = start(weak, hidden);
+through(g);
 assert.match(g.result, /You win/);
-assert.ok(g.players[1].revealed);
-g = deal(200, 1, deck(showing, cards([7, 4, 10, 8, 5])));
-assert.equal(g.cash, 200);
-assert.ok(g.done);
-g = deal(200, 1, deck(weak, cards([2, 3, 6, 8, 12], [1, 2, 3, 0, 1])));
-play(g, "keep");
-assert.equal(g.cash, 200);
+g = start(weak, cards([2, 3, 6, 8, 12], [1, 2, 3, 0, 1]));
+through(g);
 assert.match(g.result, /split/);
-// Same public cards produce identical opponent HTML before reveal (including labels and hints).
+assert.equal(g.cash, 200);
+
+// Walt opens with the highest exposed card, then must respond after previously checking.
+const stack = cards(
+  [2, 14, 8, 9, 12, 13, 5, 7, 11, 6, 3, 2],
+  [0, 2, 3, 1, 1, 3, 0, 0, 1, 0, 1, 2],
+);
+g = deal(200, 2, stack);
+move(g, "next");
+assert.match(g.log.at(-1), /Walt keeps/);
+move(g, "bet");
+assert.match(g.log.at(-1), /Walt folds/);
+move(g, "next");
+assert.equal(g.players[2].cards.length, 2);
+assert.equal(g.players[0].cards[2], stack[6]);
+assert.equal(g.players[1].cards[2], stack[7]);
+assert.equal(g.cursor, 8);
+
+// An unfinished deal, replayed from saved inputs, resumes between streets without extra charges.
+const resumed = deal(200, 2, stack);
+for (const m of ["next", "bet", "next"]) move(resumed, m);
+assert.deepEqual(resumed, g);
 const p = { cards: hole5, in: true, revealed: false, value: null };
 const unseen = handHTML(p, false, false);
 assert.match(unseen, /Face-down card/);
@@ -106,5 +180,5 @@ for (const [name, holding, expected] of [
   for (let i = 0; i < 3; i++)
     assert.equal(robot(name, holding, true), expected);
 console.log(
-  "Passed: private deal, exposed fees, free hole wilds, shown B.C., bluffs, reveal, private markup, refunds, ties and robot decisions.",
+  "Passed: private opening deal, four betting rounds, ace high, opener order, folds and deck consumption, wild fees, B.C. bluffs and reveal, refunds, ties, privacy, resume and robot decisions.",
 );
